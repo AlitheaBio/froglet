@@ -64,6 +64,7 @@ from .chain import (
     PATH_QUOTE_INVOICE_BUNDLE_DEAL,
     validate_descriptor_offer,
     validate_full_chain,
+    verify_completed_chain,
     validate_offer_quote,
     validate_quote_deal,
     validate_quote_deal_receipt,
@@ -152,4 +153,5 @@ __all__ = [
     "validate_quote_invoice_bundle_deal",
     "validate_quote_deal_receipt",
     "validate_full_chain",
+    "verify_completed_chain",
 ]

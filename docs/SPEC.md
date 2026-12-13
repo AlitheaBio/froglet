@@ -120,12 +120,12 @@ different condition.
 | `settlement_terms_mismatch` | fee amounts disagree across artifacts |
 | `execution_limits_exceed_offer` | limits exceed the parent's declared maxima |
 | `deadline_order_invalid` | not `admission < completion <= acceptance` |
-| `deadline_exceeds_quote` | a deadline is later than the quote's `expires_at` |
+| `deadline_exceeds_quote` | deal `admission_deadline` or invoice bundle `expires_at` exceeds the quote expiry |
 | `invoice_bundle_for_non_lightning_method` | invoice bundle under a non-escrow method |
 | `invoice_bundle_required_for_lightning_method` | Lightning escrow chain omits its required invoice bundle |
 | `invoice_amount_mismatch` | invoice leg amounts differ from quote settlement terms |
 | `invoice_destination_mismatch` | destination identity differs from quote settlement terms |
-| `invoice_success_payment_hash_mismatch` | bundle success-fee `payment_hash` ≠ deal `success_payment_hash` |
+| `invoice_success_payment_hash_mismatch` | bundle or receipt success-fee `payment_hash` differs from deal `success_payment_hash` |
 | `invoice_min_cltv_mismatch` | `min_final_cltv_expiry` differs from quote settlement terms |
 | `invoice_hash_mismatch` | leg `invoice_hash` ≠ `SHA256(invoice_bolt11)` |
 | `invoice_payment_hash_mismatch` | receipt payment hashes differ from the signed invoice-bundle legs |
@@ -152,7 +152,7 @@ as cryptographically proven, in an API response, a report, or user-facing copy.
 | `lightning.prepaid.v1` | **Cryptographic**: `SHA256(preimage) == payment_hash`, both carried in the receipt | Anyone, offline | Strongest non-escrow evidence in the protocol |
 | `stripe_mpp.v1` | **Attested** only: receipt carries a PaymentIntent id | Stripe, or an account holder via Stripe's API | No offline-checkable proof of payment |
 | `x402.eip3009.v1` | **Split**: the payer's EIP-712 authorization is cryptographically verifiable offline; transaction inclusion is attested | Authorization: anyone offline. Inclusion: any chain view | See KERNEL.md §5.6 |
-| `operator_ledger.v1` | **Attested** by the provider's signed receipt over `SHA256(reservation_id)` bound in `Deal.success_payment_hash` | Closed-loop operator ledger and parties holding `reservation_id` | Two-leg reservation method without `invoice_bundle`; finality is an operator-ledger transition keyed to `receipt.hash` |
+| `operator_ledger.v1` | **Attested** by the provider's signed receipt over `SHA256(reservation_id)` bound in `Deal.success_payment_hash` | Operator records establish finality. Holders of `reservation_id` can check the success fee commitment | See KERNEL.md §5.7 |
 
 **[SPEC-SET-2]** For `x402.eip3009.v1`, value equivalence between the quoted
 `base_fee_msat` and the transferred stablecoin units is a provider attestation.
@@ -180,11 +180,12 @@ case expects acceptance, and rejects every artifact whose case expects rejection
 |---|---|---|
 | `kernel_v1.json` | Full Lightning escrow paid chain, free chain, 14 accept/reject cases, 5 invoice-bundle cases, linked-identity challenge | **Frozen forever.** Never regenerated. |
 | `x402_v1.json` | `x402.eip3009.v1` chain, 6 accept/reject cases, evidence-bundle commitment | Additive |
-| `operator_ledger_v1.json` | `operator_ledger.v1` chain, 7 accept/reject cases, reservation hash commitment | Additive |
+| `operator_ledger_v1.json` | `operator_ledger.v1` chain, 7 accept/reject cases, reservation hash commitment | Pinned to `v2-operator-ledger.1` |
 
-Reference runners: `tests/kernel_conformance_vectors.rs` and
-`tests/x402_conformance_vectors.rs` (Rust), `python/tests/test_conformance_vectors.py`
-(Python), `froglet-verify/tests/conformance.rs` (the standalone verifier).
+The Rust reference runners are `tests/kernel_conformance_vectors.rs`,
+`tests/x402_conformance_vectors.rs`, `tests/operator_ledger_conformance_vectors.rs`
+and `froglet-verify/tests/conformance.rs`. The standalone Python suite lives in
+`python/froglet-verify/tests/`.
 
 There is no certification process beyond the vectors.
 

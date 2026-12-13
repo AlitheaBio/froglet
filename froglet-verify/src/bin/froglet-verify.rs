@@ -15,11 +15,11 @@ use std::process::ExitCode;
 
 use froglet_verify::{
     ChainDocumentsReport, DocumentStatus, SemanticsOutcome, documents_form_chain,
-    extract_documents, validate_chain_documents, verify_document,
+    extract_documents, validate_chain_documents, verify_completed_chain, verify_document,
 };
 
 const USAGE: &str =
-    "usage: froglet-verify [--now <unix-seconds>] [--chain | --no-chain] [--json] <file | ->
+    "usage: froglet-verify [--now <unix-seconds>] [--chain | --no-chain | --completed] [--json] <file | ->
 
 Verifies Froglet signed artifacts offline: envelope cryptography, per-kind
 semantics, and (when the input holds one descriptor, offer, quote, and deal)
@@ -32,12 +32,14 @@ are unwrapped too.
 
   --now <unix-seconds>  evaluate expiry against this time (default: skipped)
   --chain               require chain validation (error if input is not a chain)
+  --completed           require a receipt and evaluate expiry at the signed deal time
   --no-chain            per-artifact verification only
   --json                emit the full JSON report instead of the summary";
 
 struct Options {
     now: Option<i64>,
     chain: Option<bool>,
+    completed: bool,
     json: bool,
     input: String,
 }
@@ -45,6 +47,7 @@ struct Options {
 fn parse_args(args: &[String]) -> Result<Options, String> {
     let mut now = None;
     let mut chain = None;
+    let mut completed = false;
     let mut json = false;
     let mut input = None;
 
@@ -62,6 +65,7 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
                         .map_err(|_| format!("--now value is not an integer: {value}"))?,
                 );
             }
+            "--completed" => completed = true,
             "--chain" => chain = Some(true),
             "--no-chain" => chain = Some(false),
             "--json" => json = true,
@@ -72,7 +76,11 @@ fn parse_args(args: &[String]) -> Result<Options, String> {
         index += 1;
     }
 
+    if completed && (chain.is_some() || now.is_some()) {
+        return Err("--completed cannot be combined with --now, --chain or --no-chain".to_string());
+    }
     Ok(Options {
+        completed,
         now,
         chain,
         json,
@@ -209,8 +217,12 @@ fn main() -> ExitCode {
         .chain
         .unwrap_or_else(|| documents_form_chain(&documents));
 
-    let (report, any_invalid) = if run_chain {
-        let report = validate_chain_documents(&documents, options.now);
+    let (report, any_invalid) = if options.completed || run_chain {
+        let report = if options.completed {
+            verify_completed_chain(&documents)
+        } else {
+            validate_chain_documents(&documents, options.now)
+        };
         let any_invalid = !report.valid;
         (report, any_invalid)
     } else {

@@ -14,7 +14,7 @@ review can focus on the irreversible wire values themselves.
 |---|---|---|
 | `kernel_v1.json` | Paid chain (Descriptor → Offer → Quote → Deal → InvoiceBundle → Receipt), free chain, 14 artifact accept/reject cases, 5 invoice-bundle validation cases, linked-identity challenge | **Frozen forever.** Never regenerated; a change here would break the "signed `froglet/v1` artifacts verify forever" guarantee. |
 | `x402_v1.json` | `x402.eip3009.v1` chain (no invoice bundle), 6 artifact accept/reject cases, evidence-bundle hash commitment | Additive. Regenerate with the ignored generator test when the method's rules change. |
-| `operator_ledger_v1.json` | `operator_ledger.v1` chain (no invoice bundle), 7 artifact accept/reject cases, `SHA256(reservation_id)` binding | Additive. Regenerate with the ignored generator test when the method's rules change. |
+| `operator_ledger_v1.json` | `operator_ledger.v1` chain (no invoice bundle), 7 artifact accept/reject cases, `SHA256(reservation_id)` binding | Pinned to `v2-operator-ledger.1`. Preserve these signed bytes. |
 
 ## Fixture shape
 
@@ -71,6 +71,7 @@ Issue codes are part of the contract; see the registry in
 |---|---|---|
 | [tests/kernel_conformance_vectors.rs](../tests/kernel_conformance_vectors.rs) | Rust | `cargo test -p froglet --test kernel_conformance_vectors` |
 | [tests/x402_conformance_vectors.rs](../tests/x402_conformance_vectors.rs) | Rust | `cargo test -p froglet --test x402_conformance_vectors` |
+| [tests/operator_ledger_conformance_vectors.rs](../tests/operator_ledger_conformance_vectors.rs) | Rust | `cargo test -p froglet --test operator_ledger_conformance_vectors` |
 | [froglet-verify/tests/conformance.rs](../froglet-verify/tests/conformance.rs) | Rust (standalone verifier) | `cargo test -p froglet-verify` |
 | [froglet-wasm/tests/conformance.rs](../froglet-wasm/tests/conformance.rs) | Rust (browser signing build; signs the vectors again, byte for byte) | `cargo test -p froglet-wasm` |
 | [python/tests/test_conformance_vectors.py](../python/tests/test_conformance_vectors.py) | Python | `python3 -m unittest python.tests.test_conformance_vectors` |
@@ -80,6 +81,20 @@ The standalone verifier is also the easiest way to check a chain by hand:
 ```bash
 cargo run -p froglet-verify -- --json path/to/chain.json
 ```
+
+For completed work, `--completed` requires a receipt and checks expiry at the
+signed Deal time. A run may finish after the Quote expires. A receipt predating
+its Deal or reporting a start after Quote expiry fails this check. Both
+libraries expose `verify_completed_chain` for the same purpose.
+
+```bash
+cargo run -p froglet-verify -- --completed conformance/operator_ledger_v1.json
+PYTHONPATH=python/froglet-verify python3 -m froglet_verify --completed conformance/operator_ledger_v1.json
+PYTHONPATH=python/froglet-verify python3 -m froglet_verify.conformance conformance/
+```
+
+The first two commands validate the fixture's primary chain. The last
+checks recorded signing bytes, hashes and every artifact verdict.
 
 ## Regenerating (additive fixtures only)
 

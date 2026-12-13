@@ -1,7 +1,7 @@
 """Conformance fixture runner: ``python -m froglet_verify.conformance <dir-or-file>``.
 
 Iterates conformance fixture JSON files (frozen fixtures like
-``conformance/kernel_v1.json`` and ``conformance/x402_v1.json``) and checks
+``kernel_v1.json``, ``x402_v1.json`` and ``operator_ledger_v1.json``) and checks
 this package's output against what they record. Fixture *sections* are
 handled independently and optionally, so a fixture missing a section (or a
 future fixture with a different or partial shape) is tolerated -- as an
@@ -21,20 +21,8 @@ but not by itself a conformance failure):
   envelope must verify.
 - ``artifact_verification_cases``: each ``{"name", "artifact_type",
   "artifact", "expected_valid"}`` is checked against the *combined*
-  envelope + per-kind-semantic outcome (mirroring the strong-by-default
-  ``verify_typed_document`` in ``kernel.rs``, generalized here to all six
-  kinds via this package's own :mod:`froglet_verify.semantics` -- Rust's
-  ``verify_typed_document`` itself only covers descriptor/offer/receipt
-  today). This one function serves both fixtures' reference tests exactly:
-  ``kernel_v1.json``'s cases are all envelope-level tampering (so combining
-  in the semantic check changes nothing there -- verified empirically
-  against all 14 cases), while ``x402_v1.json``'s reject cases are
-  semantic-only violations of a validly-signed receipt (so the semantic
-  check is load-bearing there, matching
-  ``x402_artifact_verification_cases_match_expectations`` in
-  ``tests/x402_conformance_vectors.rs``, which calls
-  ``verify_typed_document`` rather than the bare ``verify_artifact`` that
-  ``kernel_conformance_vectors.rs``'s equivalent test uses).
+  envelope and per-kind semantic outcome. The operator ledger and x402
+  fixtures include validly signed receipts with invalid settlement fields.
 - ``invoice_bundle_validation_cases``: each ``{"name", "bundle",
   "expected_requester_id", "expected_valid", "expected_issue_codes"}`` is
   checked against a private reimplementation of
@@ -60,14 +48,7 @@ from . import envelope, semantics
 
 __all__ = ["run_fixture_file", "main"]
 
-# Mirrors kernel.rs's `verify_typed_document` dispatch, generalized to all
-# six kinds this package has a semantic validator for (Rust's own
-# `verify_typed_document` currently only covers descriptor/offer/receipt;
-# quote/deal/invoice_bundle fall through to `VerifyError::UnknownKind`
-# there). Confirmed empirically to change none of kernel_v1.json's 14
-# existing `artifact_verification_cases` outcomes (its cases are all
-# envelope-level tampering) while fixing x402_v1.json's semantic-only
-# reject cases.
+# Verify every kind against both the signed bytes and its semantic rules.
 _SEMANTIC_VALIDATORS = {
     "descriptor": semantics.validate_descriptor_artifact,
     "offer": semantics.validate_offer_artifact,

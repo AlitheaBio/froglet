@@ -9,7 +9,7 @@ use std::{fs, path::PathBuf};
 
 use froglet_verify::{
     DocumentStatus, SemanticsOutcome, documents_form_chain, extract_documents,
-    validate_chain_documents, verify_document,
+    validate_chain_documents, verify_completed_chain, verify_document,
 };
 use serde_json::Value;
 
@@ -115,23 +115,25 @@ fn every_kernel_v1_artifact_verifies_individually() {
 }
 
 #[test]
-fn kernel_v1_artifact_verification_cases_match_expectations() {
-    let fixture = load_fixture("kernel_v1.json");
-    let cases = fixture["artifact_verification_cases"]
-        .as_array()
-        .expect("artifact_verification_cases is an array");
-    assert!(!cases.is_empty(), "fixture must carry verification cases");
+fn artifact_verification_cases_match_expectations() {
+    for file in ["kernel_v1.json", "x402_v1.json", "operator_ledger_v1.json"] {
+        let fixture = load_fixture(file);
+        let cases = fixture["artifact_verification_cases"]
+            .as_array()
+            .expect("artifact_verification_cases is an array");
+        assert!(!cases.is_empty(), "fixture must carry verification cases");
 
-    for case in cases {
-        let name = case["name"].as_str().expect("case name");
-        let expected_valid = case["expected_valid"].as_bool().expect("expected_valid");
-        let report = verify_document(&case["artifact"], None);
-        let observed_valid = report.status == DocumentStatus::Verified;
-        assert_eq!(
-            observed_valid, expected_valid,
-            "{name}: expected valid={expected_valid}, got {:?} ({:?})",
-            report.status, report.detail
-        );
+        for case in cases {
+            let name = case["name"].as_str().expect("case name");
+            let expected_valid = case["expected_valid"].as_bool().expect("expected_valid");
+            let report = verify_document(&case["artifact"], None);
+            let observed_valid = report.status == DocumentStatus::Verified;
+            assert_eq!(
+                observed_valid, expected_valid,
+                "{name}: expected valid={expected_valid}, got {:?} ({:?})",
+                report.status, report.detail
+            );
+        }
     }
 }
 
@@ -360,6 +362,10 @@ fn a_conformance_fixture_verifies_straight_from_disk_in_chain_order() {
             ],
         ),
         (
+            "operator_ledger_v1.json",
+            vec!["descriptor", "offer", "quote", "deal", "receipt"],
+        ),
+        (
             "x402_v1.json",
             vec!["descriptor", "offer", "quote", "deal", "receipt"],
         ),
@@ -401,4 +407,129 @@ fn extract_documents_accepts_page_array_and_single_shapes() {
 
     let bad = serde_json::json!({ "nothing": true });
     assert!(extract_documents(&bad).is_err());
+}
+
+#[test]
+fn operator_ledger_is_compatible_with_the_released_reservation_chain() {
+    use froglet_protocol::{
+        crypto::sha256_hex, protocol::ISSUE_INVOICE_SUCCESS_PAYMENT_HASH_MISMATCH,
+    };
+
+    // The v2-operator-ledger.1 artifacts are independent of the verifier under test.
+    assert_eq!(
+        sha256_hex(include_bytes!("../../conformance/operator_ledger_v1.json")),
+        "b432c847dfaef753e765d42ca2f7f084789c5b6e1289361ff5f5c2cb65afce2c"
+    );
+    let fixture = load_fixture("operator_ledger_v1.json");
+    let mut documents = extract_documents(&fixture).unwrap();
+    let reservation = sha256_hex(fixture["reservation"]["reservation_id"].as_str().unwrap());
+    assert_eq!(documents[3]["payload"]["success_payment_hash"], reservation);
+    let receipt = documents.last_mut().unwrap();
+    assert_eq!(
+        receipt["payload"]["settlement_refs"]["success_fee"]["payment_hash"],
+        reservation
+    );
+
+    // A genuine signature over a different reservation must fail the link check.
+    let mut payload = receipt["payload"].clone();
+    payload["settlement_refs"]["success_fee"]["payment_hash"] = Value::String("ff".repeat(32));
+    *receipt = sign_provider_payload(
+        &fixture,
+        "receipt",
+        receipt["created_at"].as_i64().unwrap(),
+        payload,
+    );
+    assert_eq!(
+        verify_document(receipt, None).status,
+        DocumentStatus::Verified
+    );
+    let report = validate_chain_documents(&documents, None);
+    assert!(!report.valid);
+    assert!(
+        report
+            .chain
+            .unwrap()
+            .reports
+            .iter()
+            .flat_map(|path| &path.issues)
+            .any(|issue| issue.code == ISSUE_INVOICE_SUCCESS_PAYMENT_HASH_MISMATCH)
+    );
+}
+
+#[test]
+fn completed_chains_use_the_signed_deal_time_and_require_a_terminal_receipt() {
+    for file in ["kernel_v1.json", "x402_v1.json", "operator_ledger_v1.json"] {
+        let fixture = load_fixture(file);
+        let mut documents = extract_documents(&fixture).unwrap();
+        let after_expiry = artifact(&fixture, "quote")["payload"]["expires_at"]
+            .as_i64()
+            .unwrap()
+            + 1;
+        let deal_time = artifact(&fixture, "deal")["created_at"].as_i64().unwrap();
+        let mut payload = documents.pop().unwrap()["payload"].clone();
+
+        // The ordinary validator must still accept well-formed open chains.
+        assert!(validate_chain_documents(&documents, None).valid);
+        assert!(!verify_completed_chain(&documents).valid);
+        payload["finished_at"] = after_expiry.into();
+        documents.push(sign_provider_payload(
+            &fixture,
+            "receipt",
+            after_expiry,
+            payload.clone(),
+        ));
+        assert!(!validate_chain_documents(&documents, Some(after_expiry)).valid);
+        let report = verify_completed_chain(&documents);
+        assert!(report.valid, "{file}: {report:?}");
+
+        *documents.last_mut().unwrap() =
+            sign_provider_payload(&fixture, "receipt", deal_time - 1, payload.clone());
+        assert!(!verify_completed_chain(&documents).valid);
+        payload["started_at"] = after_expiry.into();
+        *documents.last_mut().unwrap() =
+            sign_provider_payload(&fixture, "receipt", after_expiry, payload);
+        assert!(!verify_completed_chain(&documents).valid);
+    }
+}
+
+#[test]
+fn requester_checks_the_exact_documents_and_counterparties_before_signing() {
+    use froglet_verify::verify_remote_quote;
+    use serde_json::json;
+
+    for file in ["kernel_v1.json", "x402_v1.json", "operator_ledger_v1.json"] {
+        let fixture = load_fixture(file);
+        let response = json!({
+            "descriptor": artifact(&fixture, "descriptor"),
+            "offer": artifact(&fixture, "offer"),
+            "quote": artifact(&fixture, "quote"),
+            "extra_display_field": "ignored",
+        });
+        let provider = response["descriptor"]["signer"].as_str().unwrap();
+        let requester = response["quote"]["payload"]["requester_id"]
+            .as_str()
+            .unwrap();
+        let offer = response["offer"]["payload"]["offer_id"].as_str().unwrap();
+        let now = artifact(&fixture, "deal")["created_at"].as_i64().unwrap();
+        let expired = response["quote"]["payload"]["expires_at"].as_i64().unwrap() + 1;
+        let verify = |doc: &Value| verify_remote_quote(doc, provider, requester, offer, now);
+        assert_eq!(
+            verify(&response).unwrap().quote.hash,
+            response["quote"]["hash"]
+        );
+        assert!(verify_remote_quote(&response, requester, requester, offer, now).is_err());
+        assert!(verify_remote_quote(&response, provider, provider, offer, now).is_err());
+        assert!(verify_remote_quote(&response, provider, requester, "other", now).is_err());
+        assert!(verify_remote_quote(&response, provider, requester, offer, expired).is_err());
+        for kind in ["descriptor", "offer", "quote"] {
+            let mut altered = response.clone();
+            altered[kind]["payload"]["unsigned"] = json!(true);
+            assert!(verify(&altered).is_err());
+            altered[kind] = response[kind].clone();
+            altered[kind]["hash"] = json!("00".repeat(32));
+            assert!(verify(&altered).is_err());
+            altered.as_object_mut().unwrap().remove(kind);
+            assert!(verify(&altered).is_err());
+        }
+    }
 }

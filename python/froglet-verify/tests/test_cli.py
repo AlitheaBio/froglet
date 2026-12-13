@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from _helpers import NODE_FEED_PAGE_PATH, artifact, load_fixture, node_feed_page
+from _helpers import CONFORMANCE_DIR, NODE_FEED_PAGE_PATH, artifact, load_fixture, node_feed_page
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 
@@ -203,6 +203,21 @@ class NodeFeedPageCliTests(unittest.TestCase):
 
 
 class FullChainCliTests(unittest.TestCase):
+    def test_completed_requires_one_chain_and_receipt(self) -> None:
+        path = CONFORMANCE_DIR / "operator_ledger_v1.json"
+        result = _run_cli(["--completed", str(path)])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        self.assertTrue(report["chain"]["valid"])
+        self.assertEqual(len(report["artifacts"]), 5)
+        self.assertEqual(_run_cli(["--completed", "--now", "0", str(path)]).returncode, 2)
+
+        docs = [artifact(kind) for kind in ("descriptor", "free_offer", "free_quote", "free_deal")]
+        for incomplete in ([], docs, docs + [artifact("free_receipt")] * 2):
+            result = _run_cli(["--completed", "-"], stdin_text=json.dumps(incomplete))
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertFalse(json.loads(result.stdout)["valid"])
+
     def test_full_paid_chain_with_bundle_and_receipt_runs_chain_validation(
         self,
     ) -> None:

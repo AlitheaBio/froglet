@@ -1,4 +1,4 @@
-"""CLI: ``python -m froglet_verify [--now <unix>] <file|->``.
+"""CLI: ``python -m froglet_verify [--now <unix> | --completed] <file|->``.
 
 Accepts a single artifact object, a JSON array of artifacts, or a
 ``{"artifacts": [...]}`` page (matching the shape used elsewhere in this
@@ -82,6 +82,16 @@ def _load_artifacts(source: str) -> list[Any]:
         maybe_page = data.get("artifacts")
         if isinstance(maybe_page, list):
             return [_unwrap_feed_entry(item) for item in maybe_page]
+        # A conformance file names its primary chain explicitly. A fixture may
+        # also contain other chains and rejected examples outside this path.
+        if isinstance(maybe_page, dict) and "conformance_path" in data:
+            try:
+                order = data["conformance_path"]["artifact_order"]
+                if not isinstance(order, list) or not order:
+                    raise _UsageError("fixture requires a non-empty artifact order")
+                return [maybe_page[key]["artifact"] for key in order]
+            except (KeyError, TypeError) as error:
+                raise _UsageError("invalid conformance path") from error
         return [_unwrap_feed_entry(data)]
     if isinstance(data, list):
         return [_unwrap_feed_entry(item) for item in data]
@@ -153,13 +163,19 @@ def _group_by_kind(artifacts: list[Any]) -> dict[str | None, list[Any]]:
 
 
 def _maybe_run_full_chain(
-    artifacts: list[Any], now: int | None
+    artifacts: list[Any], now: int | None, completed: bool = False
 ) -> dict[str, Any] | None:
     by_kind = _group_by_kind(artifacts)
 
-    if any(len(by_kind.get(kind, [])) != 1 for kind in _CHAIN_REQUIRED_KINDS):
-        return None
-    if any(len(by_kind.get(kind, [])) > 1 for kind in _CHAIN_OPTIONAL_SINGLE_KINDS):
+    if any(len(by_kind.get(kind, [])) != 1 for kind in _CHAIN_REQUIRED_KINDS) or any(
+        len(by_kind.get(kind, [])) > 1 for kind in _CHAIN_OPTIONAL_SINGLE_KINDS
+    ):
+        if completed:
+            return {
+                "valid": False,
+                "reports": [],
+                "structure_errors": ["missing or duplicate chain artifacts"],
+            }
         return None
 
     invoice_bundle = (
@@ -167,12 +183,19 @@ def _maybe_run_full_chain(
     )
     receipt = by_kind["receipt"][0] if by_kind.get("receipt") else None
 
+    core = (
+        by_kind["descriptor"][0],
+        by_kind["offer"][0],
+        by_kind["quote"][0],
+        by_kind["deal"][0],
+    )
+    if completed:
+        return chain.verify_completed_chain(
+            *core, receipt=receipt, invoice_bundle=invoice_bundle
+        )
     try:
         return chain.validate_full_chain(
-            by_kind["descriptor"][0],
-            by_kind["offer"][0],
-            by_kind["quote"][0],
-            by_kind["deal"][0],
+            *core,
             invoice_bundle=invoice_bundle,
             receipt=receipt,
             now=now,
@@ -190,7 +213,13 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         prog="python -m froglet_verify",
         description="Verify Froglet signed-artifact envelopes, semantics, and chains offline.",
     )
-    parser.add_argument(
+    clock = parser.add_mutually_exclusive_group()
+    clock.add_argument(
+        "--completed",
+        action="store_true",
+        help="require a receipt and evaluate expiry at the signed deal time",
+    )
+    clock.add_argument(
         "--now",
         type=int,
         default=None,
@@ -214,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     per_artifact = [_verify_one(doc) for doc in artifacts]
-    chain_report = _maybe_run_full_chain(artifacts, args.now)
+    chain_report = _maybe_run_full_chain(artifacts, args.now, args.completed)
 
     all_valid = all(entry["valid"] for entry in per_artifact)
     if chain_report is not None:

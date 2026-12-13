@@ -466,6 +466,84 @@ pub fn documents_form_chain(documents: &[Value]) -> bool {
 /// the full chain they form. Documents of kinds outside the chain are still
 /// individually verified but do not participate in chain validation.
 pub fn validate_chain_documents(documents: &[Value], now: Option<i64>) -> ChainDocumentsReport {
+    evaluate_chain(documents, now, false)
+}
+
+/// The signed terms a requester can now check against its own workload and budget.
+#[derive(Debug)]
+pub struct VerifiedQuote {
+    pub descriptor: SignedArtifact<DescriptorPayload>,
+    pub offer: SignedArtifact<OfferPayload>,
+    pub quote: SignedArtifact<QuotePayload>,
+}
+
+/// Authenticate a provider's quote response before preparing a Deal. Extra fields
+/// outside the three documents are display metadata and have no authority.
+/// Inside a document, require the entire signed representation to be understood
+/// before acting on it. An auditor can still inspect newer formats with
+/// `verify_document`.
+pub fn verify_remote_quote(
+    response: &Value,
+    provider_id: &str,
+    requester_id: &str,
+    offer_id: &str,
+    now: i64,
+) -> Result<VerifiedQuote, String> {
+    use froglet_protocol::protocol::{validate_descriptor_offer, validate_offer_quote};
+
+    fn decode<T: serde::de::DeserializeOwned + Serialize>(
+        response: &Value,
+        kind: &str,
+    ) -> Result<SignedArtifact<T>, String> {
+        let raw = response
+            .get(kind)
+            .ok_or_else(|| format!("missing {kind}"))?;
+        let signed: SignedArtifact<T> =
+            serde_json::from_value(raw.clone()).map_err(|e| format!("invalid {kind}: {e}"))?;
+        if serde_json::to_value(&signed).map_err(|e| e.to_string())? != *raw {
+            return Err(format!("unsupported fields in {kind}"));
+        }
+        Ok(signed)
+    }
+
+    let descriptor: SignedArtifact<DescriptorPayload> = decode(response, "descriptor")?;
+    let offer: SignedArtifact<OfferPayload> = decode(response, "offer")?;
+    let quote: SignedArtifact<QuotePayload> = decode(response, "quote")?;
+    if descriptor.signer != provider_id
+        || offer.signer != provider_id
+        || quote.signer != provider_id
+        || quote.payload.provider_id != provider_id
+        || quote.payload.requester_id != requester_id
+        || offer.payload.offer_id != offer_id
+    {
+        return Err("quote does not match the requested provider, requester or offer".into());
+    }
+    if !validate_descriptor_offer(&descriptor, &offer, Some(now)).valid
+        || !validate_offer_quote(&offer, &quote, Some(now)).valid
+    {
+        return Err("invalid or expired provider descriptor, offer or quote".into());
+    }
+    Ok(VerifiedQuote {
+        descriptor,
+        offer,
+        quote,
+    })
+}
+
+/// Verify the terminal evidence of a remote run against the signed Deal time.
+/// Collection can happen long after the Quote expires. The Receipt must still
+/// follow the Deal and any recorded start must be inside the Quote window.
+/// This checks a signed history, not identity trust, payment or result bytes.
+pub fn verify_completed_chain(documents: &[Value]) -> ChainDocumentsReport {
+    let deal_at = documents
+        .iter()
+        .find(|doc| classify_document(doc) == Some(ARTIFACT_TYPE_DEAL))
+        .and_then(|doc| doc.get("created_at")?.as_i64());
+    // This time is trustworthy only if the unique Deal verifies below.
+    evaluate_chain(documents, deal_at, true)
+}
+
+fn evaluate_chain(documents: &[Value], now: Option<i64>, completed: bool) -> ChainDocumentsReport {
     let mut structure_errors = Vec::new();
     let mut slots = ChainSlots::new();
     let mut artifacts = Vec::with_capacity(documents.len());
@@ -502,6 +580,30 @@ pub fn validate_chain_documents(documents: &[Value], now: Option<i64>) -> ChainD
         structure_errors.push(
             "chain validation requires exactly one descriptor, offer, quote, and deal".to_string(),
         );
+    }
+
+    if completed {
+        if slots.receipt.is_none() {
+            structure_errors.push("completed chain requires a receipt".to_string());
+        }
+        if let (Some(deal), Some(quote), Some(receipt)) =
+            (&slots.deal, &slots.quote, &slots.receipt)
+        {
+            if receipt.created_at < deal.created_at {
+                structure_errors.push(format!(
+                    "receipt was issued at {}, before the deal was signed at {}",
+                    receipt.created_at, deal.created_at
+                ));
+            }
+            if let Some(started) = receipt.payload.started_at
+                && started > quote.payload.expires_at
+            {
+                structure_errors.push(format!(
+                    "provider started the run at {started}, after the quote expired at {}",
+                    quote.payload.expires_at
+                ));
+            }
+        }
     }
 
     let chain = if structure_errors.is_empty() {

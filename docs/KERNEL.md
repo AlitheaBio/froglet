@@ -230,7 +230,7 @@ Settlement method rules for offers:
 - An Offer for a free service (where `price_schedule.base_fee_msat == 0` AND `price_schedule.success_fee_msat == 0`) MUST use `settlement_method: "none"`.
 - An Offer for a paid service MUST use a recognized paid settlement method: `"lightning.base_fee_plus_success_fee.v1"`, `"stripe_mpp.v1"`, `"lightning.prepaid.v1"`, or `"x402.eip3009.v1"`.
 - An Offer MUST NOT use a paid settlement method string when fees are zero, and MUST NOT use `"none"` when fees are non-zero.
-- Only `"lightning.base_fee_plus_success_fee.v1"` supports a non-zero
+- Only `"lightning.base_fee_plus_success_fee.v1"` and `"operator_ledger.v1"` support a non-zero
   `price_schedule.success_fee_msat`; Stripe MPP, prepaid Lightning, and x402
   Offers MUST set it to `0`.
 
@@ -294,7 +294,7 @@ Quote validation rules:
 - `provider_id`: Froglet application identity of the quoted provider
 - `quote_hash`: `artifact_hash` of the accepted quote
 - `workload_hash`: hash of the canonical workload object to be executed
-- `success_payment_hash`: lowercase hex SHA-256 of the requester-chosen success-fee preimage
+- `success_payment_hash`: lowercase hex SHA-256 of the requester-chosen success-fee preimage or the operator reservation identifier (§5.7)
 - `admission_deadline`: latest time the provider may admit or reject the deal
 - `completion_deadline`: latest time the provider may finish the work
 - `acceptance_deadline`: latest time the requester may release the success-fee preimage
@@ -415,6 +415,7 @@ When an `invoice_bundle` expires (`expires_at` is past), the provider SHALL trea
 - `"stripe_mpp.v1"` — paid service via Stripe Machine Payments Protocol manual-capture PaymentIntent
 - `"lightning.prepaid.v1"` — paid prepaid Lightning service using a standard BOLT11 invoice
 - `"x402.eip3009.v1"` — paid atomic EVM stablecoin transfer authorized by an EIP-3009 `TransferWithAuthorization` (x402)
+- `"operator_ledger.v1"` — a closed-loop operator reservation with an optional success fee
 
 Future settlement methods (B2B rails, ACH/wire/invoice, custom credit systems) are architecturally expected but MUST NOT be presented as v1 interoperable unless explicitly standardized in a future version.
 
@@ -600,6 +601,32 @@ between `lightning.prepaid.v1` (cryptographic proof of payment) and
 
 Conformance vectors: `conformance/x402_v1.json`.
 
+### 5.7 Settlement Method: `"operator_ledger.v1"`
+
+The operator reserves funds before execution. The signed fee fields use
+the ledger's agreed minor units. At least one fee MUST be nonzero.
+`destination_identity` identifies the ledger and MUST match
+`[A-Za-z0-9._:/-]{1,128}` exactly. There is no invoice bundle.
+
+The Deal commits to `SHA256(reservation_id)` in `success_payment_hash`.
+For a nonzero success fee, the Receipt's `success_fee.payment_hash` MUST
+equal that commitment. The operator checks the commitment against its own
+reservation before settlement. An offline verifier checks signatures and
+links. Only the operator can confirm a posting against the receipt hash.
+
+- A Receipt MUST omit `bundle_hash`. Every zero-valued fee MUST use the
+  canceled placeholder with empty hashes. Each nonzero fee MUST carry
+  a lowercase 32-byte hex `payment_hash` and either an empty or lowercase
+  32-byte hex `invoice_hash`.
+- Both legs MUST be terminal. The overall `settlement_state` is `settled`,
+  `canceled` or `expired` and MUST match the success leg if nonzero,
+  otherwise the base leg. When settled, all nonzero legs MUST be settled.
+- A successful deal requires settled payment. A settled success fee
+  requires a successful deal. A base fee can survive a failed run.
+
+The signed chain and seven verification cases from `v2-operator-ledger.1`
+are preserved in `conformance/operator_ledger_v1.json`.
+
 ## 6. Lightning Settlement Binding
 
 ### 6.1 Signed InvoiceBundle
@@ -661,7 +688,7 @@ Complete enumeration of valid `settlement_state` values for terminal receipts:
 |---|---|---|
 | `"settled"` | Payment reached terminal settled state | Paid settlement methods |
 | `"canceled"` | Payment authorization/invoice was canceled or never paid | Paid settlement methods |
-| `"expired"` | Payment expired before completion | `lightning.base_fee_plus_success_fee.v1` |
+| `"expired"` | Payment expired before completion | `lightning.base_fee_plus_success_fee.v1`, `operator_ledger.v1` |
 | `"none"` | No settlement involved (free deal) | `settlement_method: "none"` only |
 
 Invariant: A terminal receipt for a deal using a paid settlement method MUST have a paid terminal `settlement_state`. The value `"none"` is forbidden on terminal receipts for paid deals.
@@ -780,7 +807,7 @@ The full Lightning escrow chain is valid only if:
 - The settlement destination and fee amounts are unchanged from quote to `invoice_bundle` and receipt
 
 For all methods that do not use an `InvoiceBundle` (`none`, `stripe_mpp.v1`,
-`lightning.prepaid.v1`, and `x402.eip3009.v1`), the chain is:
+`lightning.prepaid.v1`, `x402.eip3009.v1`, and `operator_ledger.v1`), the chain is:
 
 1. `Descriptor`
 2. `Offer`

@@ -23,7 +23,7 @@ where the docstrings point.
 Settlement methods covered by ``validate_quote_settlement_terms`` and the
 ``method``-dispatch branch of ``validate_receipt_artifact``: ``"none"``,
 ``"lightning.base_fee_plus_success_fee.v1"``, ``"stripe_mpp.v1"``,
-``"lightning.prepaid.v1"``, and ``"x402.eip3009.v1"`` (the EVM stablecoin
+``"lightning.prepaid.v1"``, ``"operator_ledger.v1"``, and ``"x402.eip3009.v1"`` (the EVM stablecoin
 rail settled via an EIP-3009 ``TransferWithAuthorization``). Like
 ``lightning.prepaid.v1``, x402 is single-leg and prepaid (no hold invoices,
 empty-canceled ``success_fee``), but unlike every other method its
@@ -154,6 +154,10 @@ def validate_offer_artifact(doc: dict[str, Any]) -> str | None:
     if payload["descriptor_hash"].strip() == "":
         return "offer descriptor_hash must be non-empty"
     price = payload["price_schedule"]
+    if payload["settlement_method"] == "operator_ledger.v1" and not all(
+        _unsigned_amount(price[fee]) for fee in ("base_fee_msat", "success_fee_msat")
+    ):
+        return "operator_ledger.v1 offer fee amounts must be unsigned integers"
     is_free = price["base_fee_msat"] == 0 and price["success_fee_msat"] == 0
     if is_free:
         if payload["settlement_method"] != "none":
@@ -164,14 +168,29 @@ def validate_offer_artifact(doc: dict[str, Any]) -> str | None:
         "stripe_mpp.v1",
         "lightning.prepaid.v1",
         "x402.eip3009.v1",
+        "operator_ledger.v1",
     ):
         return "paid offer settlement_method is unsupported"
     if (
-        payload["settlement_method"] != "lightning.base_fee_plus_success_fee.v1"
+        payload["settlement_method"]
+        not in ("lightning.base_fee_plus_success_fee.v1", "operator_ledger.v1")
         and price["success_fee_msat"] != 0
     ):
         return "single-leg paid offer success_fee_msat must be zero"
     return None
+
+
+def _unsigned_amount(value: Any) -> bool:
+    return type(value) is int and 0 <= value < 2**64
+
+
+def _operator_ledger_identity(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and 1 <= len(value) <= 128
+        and value.isascii()
+        and all(c.isalnum() or c in "._-:/" for c in value)
+    )
 
 
 def _validate_quote_settlement_terms(terms: dict[str, Any]) -> str | None:
@@ -208,6 +227,15 @@ def _validate_quote_settlement_terms(terms: dict[str, Any]) -> str | None:
             return "x402 quote destination_identity must be a 20-byte lowercase hex EVM address"
         if terms["success_fee_msat"] != 0:
             return "x402 quote success_fee_msat must be zero"
+    elif method == "operator_ledger.v1":
+        if not all(
+            _unsigned_amount(terms[fee]) for fee in ("base_fee_msat", "success_fee_msat")
+        ):
+            return "operator_ledger.v1 quote fee amounts must be unsigned integers"
+        if not _operator_ledger_identity(terms["destination_identity"]):
+            return "operator_ledger.v1 quote destination_identity must be a 1..=128 byte ASCII ledger identifier"
+        if terms["base_fee_msat"] == 0 and terms["success_fee_msat"] == 0:
+            return "operator_ledger.v1 quote must declare a non-zero base_fee_msat or success_fee_msat"
     else:
         return "quote settlement_terms.method is invalid"
     return None
@@ -318,10 +346,7 @@ def _receipt_leg_is_empty_canceled(leg: dict[str, Any]) -> bool:
 
 
 def validate_receipt_artifact(doc: dict[str, Any]) -> str | None:
-    """Mirrors ``validate_receipt_artifact`` in ``kernel.rs``, including all
-    four settlement-method branches
-    (``lightning.base_fee_plus_success_fee.v1``, ``none``, ``stripe_mpp.v1``,
-    ``lightning.prepaid.v1``)."""
+    """Mirrors ``validate_receipt_artifact`` in ``kernel.rs``."""
     payload = doc["payload"]
 
     if doc["signer"] != payload["provider_id"]:
@@ -551,6 +576,44 @@ def validate_receipt_artifact(doc: dict[str, Any]) -> str | None:
             return (
                 "successful x402.eip3009.v1 receipt must have settlement_state settled"
             )
+
+    elif method == "operator_ledger.v1":
+        if settlement_refs.get("bundle_hash") is not None:
+            return "operator_ledger.v1 receipt must not include bundle_hash"
+        if not _operator_ledger_identity(settlement_refs["destination_identity"]):
+            return "operator_ledger.v1 receipt destination_identity must be a 1..=128 byte ASCII ledger identifier"
+        if base_fee["amount_msat"] == 0 and success_fee["amount_msat"] == 0:
+            return "operator_ledger.v1 receipt must carry a non-zero base_fee or success_fee"
+        terminal = ("settled", "canceled", "expired")
+        for name, leg in (("base_fee", base_fee), ("success_fee", success_fee)):
+            if leg["state"] not in terminal:
+                return f"operator_ledger.v1 receipt {name}.state must be terminal"
+            if not _unsigned_amount(leg["amount_msat"]):
+                return f"operator_ledger.v1 receipt invalid {name}.amount_msat"
+            if leg["amount_msat"] == 0:
+                if not _receipt_leg_is_empty_canceled(leg):
+                    return f"operator_ledger.v1 receipt zero-valued {name} must be a canceled empty placeholder"
+                continue
+            if not is_lower_hex_len(leg["payment_hash"], 64):
+                return f"operator_ledger.v1 receipt non-zero {name}.payment_hash must be 32-byte lowercase hex"
+            if leg["invoice_hash"] != "" and not is_lower_hex_len(leg["invoice_hash"], 64):
+                return f"operator_ledger.v1 receipt {name}.invoice_hash must be empty or 32-byte lowercase hex"
+
+        if settlement_state not in terminal:
+            return "operator_ledger.v1 receipt settlement_state must be settled, canceled, or expired"
+        for name, leg in (("base_fee", base_fee), ("success_fee", success_fee)):
+            if leg["amount_msat"] == 0:
+                continue
+            if name == "base_fee" and success_fee["amount_msat"] and settlement_state != "settled":
+                continue
+            if leg["state"] != settlement_state:
+                nonzero = "non-zero " if settlement_state == "settled" else ""
+                return f"operator_ledger.v1 receipt settlement_state {settlement_state} requires {nonzero}{name}.state {settlement_state}"
+
+        if success_fee["amount_msat"] and settlement_state == "settled" and deal_state != "succeeded":
+            return "operator_ledger.v1 receipt with settled success_fee requires deal_state succeeded"
+        if deal_state == "succeeded" and settlement_state != "settled":
+            return "successful operator_ledger.v1 receipt must have settlement_state settled"
 
     else:
         return "receipt settlement_refs.method is invalid"

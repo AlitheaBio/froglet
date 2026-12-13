@@ -76,6 +76,7 @@ __all__ = [
     "validate_quote_invoice_bundle_deal",
     "validate_quote_deal_receipt",
     "validate_full_chain",
+    "verify_completed_chain",
 ]
 
 # ISSUE_* codes: a stable public contract (chain.rs lines 12-38). Do not rename.
@@ -128,6 +129,7 @@ _KNOWN_PAID_SETTLEMENT_METHODS = frozenset(
         "stripe_mpp.v1",
         "lightning.prepaid.v1",
         "x402.eip3009.v1",
+        "operator_ledger.v1",
     }
 )
 
@@ -667,6 +669,17 @@ def _validate_receipt_links(
             _ARTIFACT_TYPE_RECEIPT,
             "receipt destination_identity must match quote settlement terms",
         )
+    if (
+        quote_payload["settlement_terms"]["method"] == "operator_ledger.v1"
+        and quote_payload["settlement_terms"]["success_fee_msat"] > 0
+        and receipt_payload["settlement_refs"]["success_fee"]["payment_hash"]
+        != deal_payload["success_payment_hash"]
+    ):
+        report.push_issue(
+            ISSUE_INVOICE_SUCCESS_PAYMENT_HASH_MISMATCH,
+            _ARTIFACT_TYPE_RECEIPT,
+            "receipt success_fee.payment_hash must match deal success_payment_hash",
+        )
     if not _limits_within(
         receipt_payload["limits_applied"], quote_payload["execution_limits"]
     ):
@@ -965,3 +978,45 @@ def validate_full_chain(
         reports.append(receipt_report)
 
     return {"valid": all(r["valid"] for r in reports), "reports": reports}
+
+
+def verify_completed_chain(
+    descriptor: dict[str, Any],
+    offer: dict[str, Any],
+    quote: dict[str, Any],
+    deal: dict[str, Any],
+    receipt: dict[str, Any] | None,
+    invoice_bundle: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Require a terminal receipt and judge admission at the signed Deal time.
+
+    The Quote may have expired by the time a remote result is collected.
+    A caller must still authenticate the provider and check result bytes.
+    """
+    def rejected(reason: str) -> dict[str, Any]:
+        return {"valid": False, "reports": [], "structure_errors": [reason]}
+
+    if receipt is None:
+        return rejected("completed chain requires a receipt")
+    try:
+        deal_at = deal["created_at"]
+        issued_at = receipt["created_at"]
+        expires = quote["payload"]["expires_at"]
+        started = receipt["payload"].get("started_at")
+        if any(type(t) is not int for t in (deal_at, issued_at, expires)) or (
+            started is not None and type(started) is not int
+        ):
+            return rejected("completed chain requires integer timestamps")
+        if issued_at < deal_at:
+            return rejected(
+                f"receipt was issued at {issued_at}, before the deal was signed at {deal_at}"
+            )
+        if started is not None and started > expires:
+            return rejected(
+                f"provider started the run at {started}, after the quote expired at {expires}"
+            )
+        return validate_full_chain(
+            descriptor, offer, quote, deal, invoice_bundle, receipt, now=deal_at
+        )
+    except (KeyError, TypeError, AttributeError) as error:
+        return rejected(f"malformed completed chain: {error!r}")

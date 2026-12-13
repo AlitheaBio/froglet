@@ -27,6 +27,12 @@ You do not need to read the Rust source.
 | `invoice_bundle_validation_cases` | 5 cases for invoice-bundle immutability and binding rules |
 | `linked_identity` | The linked-identity challenge format (Nostr publication scope), with expected signature |
 
+Two additional fixtures cover paid methods without invoices.
+`conformance/x402_v1.json` includes six cases for a transfer authorization.
+`conformance/operator_ledger_v1.json` includes seven cases and a signed
+reservation chain from `v2-operator-ledger.1`. The verifier checks the
+reservation hash link. The operator can confirm payment from its ledger.
+
 ## What a conforming implementation must do
 
 1. **Canonicalize** payloads with RFC 8785 JCS and hash with SHA-256.
@@ -65,7 +71,7 @@ cargo run -p froglet-verify -- conformance/kernel_v1.json
 cargo test -p froglet --test kernel_conformance_vectors
 
 # The Python runner, which shares no code with the Rust one
-PYTHONPATH=python/froglet-verify python3 -m froglet_verify.conformance conformance/kernel_v1.json
+PYTHONPATH=python/froglet-verify python3 -m froglet_verify.conformance conformance/
 ```
 
 `froglet-verify` reads one artifact, a JSON array, an `{"artifacts": [...]}`
