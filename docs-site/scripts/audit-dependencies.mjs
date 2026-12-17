@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 // This is an application applicability review, not a cache-behavior patch. See DEPENDENCY_SECURITY.md.
 const ADVISORY = 'https://github.com/advisories/GHSA-ch52-4w7c-c8xp';
 const ADVISORY_TITLE = 'http-cache-semantics max-stale handling can disclose cross-user cached responses';
-const EXPIRES = Date.parse('2026-11-16T00:00:00Z');
+const EXPIRES = Date.parse('2027-01-16T00:00:00Z');
 const VERSIONS = { astro: '7.3.5', 'http-cache-semantics': '4.3.0', wrangler: '4.143.1' };
 const EFFECTS = new Set(['http-cache-semantics', 'astro', '@astrojs/mdx', '@astrojs/starlight', 'astro-expressive-code']);
 const HASHES = {
@@ -133,7 +133,7 @@ export function loadApplicabilityContext(siteRoot) {
 }
 
 export function validateApplicability(context, { requireBundle = true } = {}) {
-  if (!Number.isFinite(+context.now) || +context.now >= EXPIRES) throw new Error('Website advisory applicability exception expired on 2026-11-16 UTC.');
+  if (!Number.isFinite(+context.now) || +context.now >= EXPIRES) throw new Error('Website advisory applicability exception expired on 2027-01-16 UTC.');
   for (const [name, expected] of Object.entries(VERSIONS)) {
     if (context.versions[name] !== expected || context.lock.packages?.[`node_modules/${name}`]?.version !== expected) {
       throw new Error(`Reviewed dependency version changed: ${name}; applicability review required.`);
@@ -229,7 +229,7 @@ async function main() {
   context.bundle = await inspectWorkerBundle(siteRoot);
   validateApplicability(context);
   console.log(`Raw npm audit: high=${audit.metadata.vulnerabilities.high}, critical=${audit.metadata.vulnerabilities.critical}. Covered advisory packages: ${evaluation.exceptedPackages.join(', ') || 'none'}.`);
-  console.log(`Known max-stale/shared-cookie behavior is unchanged in reviewed http-cache-semantics ${VERSIONS['http-cache-semantics']}; this update does not change that behavior. Application review excludes that behavior from the static site/custom Worker deployment bundle and expires 2026-11-16 UTC, even with a clean raw audit.`);
+  console.log(`Known max-stale/shared-cookie behavior is unchanged in reviewed http-cache-semantics ${VERSIONS['http-cache-semantics']}; this update does not change that behavior. Application review excludes that behavior from the static site/custom Worker deployment bundle and expires 2027-01-16 UTC, even with a clean raw audit.`);
   console.log(`Actual dry-run Worker SHA-256: ${hash(context.bundle.code)}. All other high/critical advisories remain blocking.`);
 }
 

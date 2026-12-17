@@ -21,8 +21,8 @@ its known Astro dependency effects. The previous guard correctly refused the
 newly published 4.3.0 before this review. This update retains a temporary
 **application applicability review** of the observed behavior. All other
 high/critical findings, audit/registry errors, or failed applicability checks
-block the job. The review expires at **2026-11-16 00:00 UTC** (extended on
-9 October from 17 October; see below), or earlier when a
+block the job. The review expires at **2027-01-16 00:00 UTC** (extended on
+17 December from 16 November; see below), or earlier when a
 stable version newer than the reviewed 4.3.0 is published. A clean raw audit
 still requires the version, source, configuration, registry, and actual Worker
 bundle checks below.
@@ -336,6 +336,9 @@ updates only these fingerprints:
 | `src/generated/verifier/froglet_verify.js` | `e660bedb0ebf0acb107d9e08eb82bd9be4ecc3dbad6faae23ccb44cde76855f9` |
 | Complete normalized Worker | `4c58f3db0ef140ed51a02c0f5bd13b117fb6b844807754a511ab36feb9fab37e` |
 
-The application review itself **expired at 2026-11-16 00:00 UTC** and is not
-renewed here: the guard keeps failing until an owner repeats it. The guard's
-expiry message now names that date instead of the earlier 17 October one.
+The application review was extended, with owner approval of both fingerprints,
+from **2026-11-16** to **2027-01-16 00:00 UTC**. No stable `http-cache-semantics`
+release newer than 4.3.0 exists on the npm registry as of this review, the
+newest Astro (7.5.2) still requires `^4.3.0`, and the observed
+max-stale/shared-cookie behavior remains unremediated. Versions, consumer
+graph, configuration pins and advisory identity checks are unchanged.

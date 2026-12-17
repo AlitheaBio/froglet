@@ -19,8 +19,8 @@ Lightning rail and MCP registry distribution.
   bundled SQLite from `3.51.1` to `3.54.1` with rusqlite `0.41`; the MCP
   packages require `@modelcontextprotocol/sdk` `1.32`. Signed artifacts, every
   conformance vector, existing databases and the fuel, memory and time limits
-  are unchanged. The expired website cache-library review still needs an owner:
-  see [`docs-site/DEPENDENCY_SECURITY.md`](docs-site/DEPENDENCY_SECURITY.md).
+  are unchanged. The website cache-library review is renewed until 16 January
+  2027: see [`docs-site/DEPENDENCY_SECURITY.md`](docs-site/DEPENDENCY_SECURITY.md).
 - New locked Python bundles record zip `9.0.5` and its checksum as their wheel
   parser in the build evidence. Evidence from earlier releases, which records
   zip `2.4.2`, still validates.
