@@ -30,7 +30,9 @@
     "sharp": "0.35.5"
   },
   "overrides": {
-    "sharp": "$sharp"
+    "sharp": "$sharp",
+    "undici@7.29.1": "7.30.1",
+    "ws@8.21.0": "8.23.0"
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.0",

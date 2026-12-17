@@ -108,7 +108,7 @@ struct ConformancePath {
 }
 
 fn assert_bip340_signature_over_digest(pubkey: &str, signature: &str, digest: &[u8]) {
-    let verifying_key = VerifyingKey::from_bytes(&hex::decode(pubkey).expect("x-only signer key"))
+    let verifying_key = VerifyingKey::from_slice(&hex::decode(pubkey).expect("x-only signer key"))
         .expect("valid x-only signer key");
     let signature = SchnorrSignature::try_from(
         hex::decode(signature)

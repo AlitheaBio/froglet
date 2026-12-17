@@ -735,7 +735,6 @@ fn read_sqlite(request: &PrepareRequest) -> Result<(Dataset, Value), CliError> {
             .prepare(&format!("SELECT * FROM {quoted} LIMIT 0"))
             .map_err(sql_error)?
             .column_names()
-            .iter()
             .map(|v| v.to_string())
             .collect::<Vec<_>>();
         if fields.len() > 256 {

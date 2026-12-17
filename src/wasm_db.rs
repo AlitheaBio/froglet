@@ -54,7 +54,7 @@ pub fn query(
             request.handle
         )
     })?;
-    let connection = Connection::open_with_flags(
+    let mut connection = Connection::open_with_flags(
         &handle.path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
@@ -89,7 +89,6 @@ pub fn query(
         .map_err(|error| format!("sqlite prepare failed: {error}"))?;
     let columns = statement
         .column_names()
-        .iter()
         .map(|column| column.to_string())
         .collect::<Vec<_>>();
     let mut encoded_size = base_response_size(&columns)?;

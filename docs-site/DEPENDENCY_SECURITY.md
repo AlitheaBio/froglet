@@ -296,3 +296,46 @@ fingerprint:
 | `astro.config.mjs` | `40f6e2207d254b268bfb6f2c742e2f472e626bfd0379e5ced06505f63129f791` |
 
 The **2026-11-16 00:00 UTC** expiry and all rejection controls are unchanged.
+
+### 17 December 2026 dependency updates and verifier-glue requalification
+
+The raw npm audit reported high or critical findings in Undici, ws, Vite and
+Zod. Compatible lockfile updates resolve them:
+
+| Package | Previous | Update |
+| --- | --- | --- |
+| Undici (Miniflare) | 7.29.1 | 7.30.1 |
+| ws (Miniflare) | 8.21.0 | 8.23.0 |
+| Undici (Unifont) | 8.11.2 | 8.12.2 |
+| Vite | 8.3.0 | 8.3.7 |
+| Zod | 4.6.5 | 4.6.7 |
+| Vitest and its companion packages | 4.1.11 | 4.1.12 |
+| semver | 7.8.5 | 7.8.6 |
+| postcss-selector-parser | 6.1.4 | 6.1.6 |
+
+Miniflare pins Undici and ws exactly, so overrides keyed to those two pinned
+versions select their patches without changing the reviewed Wrangler 4.143.1.
+An override nested under Miniflare installs with npm 11 but makes npm 10, which
+Node 22 ships, reject the lockfile. Astro 7.3.5 and
+http-cache-semantics 4.3.0 are unchanged. The raw audit now reports zero high
+and zero critical findings. Five moderate findings (Astro, Satori, and
+css-what through css-select and SVGO) and three low ones (KaTeX through
+remark-math) stay visible; their fixes are outside the compatible ranges or
+change a reviewed version. No exception is added.
+
+The Rust kernel's move to k256 0.14 changes the generated verifier glue. A
+rebuild from the previous lockfile reproduced the reviewed glue `4c938b45…`
+and normalized Worker `0c528697…` exactly. The new files differ from them only
+by the removal of one three-line wasm-bindgen import, `__wbindgen_throw`, which
+the new module no longer needs. The source map still matches all thirteen
+sources and the Worker contains no affected cache-policy code. The guard delta
+updates only these fingerprints:
+
+| Reviewed bytes | SHA-256 |
+| --- | --- |
+| `src/generated/verifier/froglet_verify.js` | `e660bedb0ebf0acb107d9e08eb82bd9be4ecc3dbad6faae23ccb44cde76855f9` |
+| Complete normalized Worker | `4c58f3db0ef140ed51a02c0f5bd13b117fb6b844807754a511ab36feb9fab37e` |
+
+The application review itself **expired at 2026-11-16 00:00 UTC** and is not
+renewed here: the guard keeps failing until an owner repeats it. The guard's
+expiry message now names that date instead of the earlier 17 October one.

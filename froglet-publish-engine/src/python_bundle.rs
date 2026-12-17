@@ -28,9 +28,17 @@ use tokio::io::AsyncReadExt;
 use zip::ZipArchive;
 
 pub const LOCKED_PYTHON_BUILDER_VERSION: &str = "1";
-pub const LOCKED_PYTHON_WHEEL_PARSER_VERSION: &str = "2.4.2";
+/// Exact `zip` crate version and crates.io checksum recorded in new build
+/// evidence. Both must match the `zip` entry in `Cargo.lock`.
+pub const LOCKED_PYTHON_WHEEL_PARSER_VERSION: &str = "9.0.5";
 pub const LOCKED_PYTHON_WHEEL_PARSER_DIGEST: &str =
-    "fabe6324e908f85a1c52063ce7aa26b68dcb7eb6dbc83a2d148403c9bc3eba50";
+    "6e04976da629d3b04204ba8105b396a193af8ad2583b2c79bfb3ab8af580a11e";
+/// Parser identities recorded by earlier releases. Evidence that names one of
+/// them still validates, so stored definitions and older clients keep working.
+const EARLIER_LOCKED_PYTHON_WHEEL_PARSERS: &[(&str, &str)] = &[(
+    "2.4.2",
+    "fabe6324e908f85a1c52063ce7aa26b68dcb7eb6dbc83a2d148403c9bc3eba50",
+)];
 const MAX_SOURCE_BYTES: usize = 512 * 1024;
 const MAX_LOCK_BYTES: usize = 512 * 1024;
 const MAX_WHEEL_BYTES: usize = 4 * 1024 * 1024;
@@ -470,12 +478,27 @@ pub fn validate_build_evidence(
     let runtime_digest = crypto::sha256_hex(
         canonical_json::to_vec(&envelope.lock.runtime).map_err(|error| error.to_string())?,
     );
+    let (parser_version, parser_digest) = EARLIER_LOCKED_PYTHON_WHEEL_PARSERS
+        .iter()
+        .copied()
+        .find(|(version, digest)| {
+            evidence.components.iter().any(|component| {
+                component.role == "builder"
+                    && component.name == "zip"
+                    && component.version == *version
+                    && component.digest == *digest
+            })
+        })
+        .unwrap_or((
+            LOCKED_PYTHON_WHEEL_PARSER_VERSION,
+            LOCKED_PYTHON_WHEEL_PARSER_DIGEST,
+        ));
     let mut expected_components = vec![
         PublicationDependencyComponent {
             role: "builder".to_string(),
             name: "zip".to_string(),
-            version: LOCKED_PYTHON_WHEEL_PARSER_VERSION.to_string(),
-            digest: LOCKED_PYTHON_WHEEL_PARSER_DIGEST.to_string(),
+            version: parser_version.to_string(),
+            digest: parser_digest.to_string(),
         },
         PublicationDependencyComponent {
             role: "lock".to_string(),
@@ -672,7 +695,10 @@ fn validate_pure_python_wheel(
         let mut member = archive
             .by_index(index)
             .map_err(|error| format!("invalid wheel member: {error}"))?;
-        let name = member.name().to_string();
+        let name = member
+            .name()
+            .map_err(|error| format!("invalid wheel member name: {error}"))?
+            .into_owned();
         let declared_size = member.size();
         validate_wheel_member_path(&name)?;
         if !paths.insert(name.clone()) {
@@ -998,6 +1024,73 @@ mod tests {
             package_digest(&first.envelope).unwrap(),
             first.package_digest
         );
+    }
+
+    #[test]
+    fn wheel_parser_identity_matches_cargo_lock() {
+        let lock =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../Cargo.lock"))
+                .unwrap();
+        let locked: Vec<_> = lock
+            .split("[[package]]")
+            .filter(|package| package.lines().any(|line| line == "name = \"zip\""))
+            .collect();
+        assert_eq!(locked.len(), 1, "expected one locked zip version");
+        for expected in [
+            format!("version = \"{LOCKED_PYTHON_WHEEL_PARSER_VERSION}\""),
+            format!("checksum = \"{LOCKED_PYTHON_WHEEL_PARSER_DIGEST}\""),
+        ] {
+            assert!(
+                locked[0].lines().any(|line| line == expected),
+                "Cargo.lock zip entry does not contain {expected}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn build_evidence_accepts_only_known_wheel_parser_identities() {
+        let built = build_with_runtime(
+            b"def handler(event, context): return event\n".to_vec(),
+            "handler.py".to_string(),
+            None,
+            None,
+            runtime(),
+        )
+        .await
+        .unwrap();
+        validate_build_evidence(&built.envelope, &built.build_evidence).unwrap();
+
+        let with_parser = |version: &str, digest: &str| {
+            let mut evidence = built.build_evidence.clone();
+            let parser = evidence
+                .components
+                .iter_mut()
+                .find(|component| component.role == "builder")
+                .unwrap();
+            parser.version = version.to_string();
+            parser.digest = digest.to_string();
+            evidence
+        };
+        let earlier_digest = "fabe6324e908f85a1c52063ce7aa26b68dcb7eb6dbc83a2d148403c9bc3eba50";
+        validate_build_evidence(&built.envelope, &with_parser("2.4.2", earlier_digest)).unwrap();
+
+        for (version, digest) in [
+            ("2.4.2", LOCKED_PYTHON_WHEEL_PARSER_DIGEST),
+            (LOCKED_PYTHON_WHEEL_PARSER_VERSION, earlier_digest),
+            ("2.4.1", earlier_digest),
+        ] {
+            validate_build_evidence(&built.envelope, &with_parser(version, digest)).unwrap_err();
+        }
+
+        // The earlier parser identity relaxes nothing else in the comparison.
+        let mut altered = with_parser("2.4.2", earlier_digest);
+        altered
+            .components
+            .iter_mut()
+            .find(|component| component.role == "lock")
+            .unwrap()
+            .digest = "0".repeat(64);
+        validate_build_evidence(&built.envelope, &altered).unwrap_err();
     }
 
     #[test]

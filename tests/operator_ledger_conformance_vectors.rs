@@ -18,7 +18,8 @@ use serde_json::Value;
 use std::{fs, path::PathBuf};
 
 fn load_fixture() -> Value {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("conformance/operator_ledger_v1.json");
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("conformance/operator_ledger_v1.json");
     let bytes =
         fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     serde_json::from_str(&bytes).unwrap_or_else(|e| panic!("parse {}: {e}", path.display()))

@@ -1,4 +1,6 @@
 use hmac::{Hmac, Mac};
+#[cfg(any(feature = "generate", test))]
+use k256::elliptic_curve::Generate;
 use k256::schnorr::{
     Signature as SchnorrSignature, SigningKey, VerifyingKey,
     signature::{Signer, Verifier},
@@ -21,7 +23,7 @@ pub fn verify_message(pubkey_hex: &str, sig_hex: &str, message: &[u8]) -> bool {
         _ => return false,
     };
 
-    let verifying_key = match VerifyingKey::from_bytes(pubkey_bytes.as_slice()) {
+    let verifying_key = match VerifyingKey::from_slice(pubkey_bytes.as_slice()) {
         Ok(key) => key,
         Err(_) => return false,
     };
@@ -36,7 +38,7 @@ pub fn verify_message(pubkey_hex: &str, sig_hex: &str, message: &[u8]) -> bool {
 
 #[cfg(any(feature = "generate", test))]
 pub fn generate_signing_key() -> NodeSigningKey {
-    SigningKey::random(&mut rand::rngs::OsRng)
+    SigningKey::generate()
 }
 
 pub fn signing_key_from_seed_bytes(seed: &[u8; 32]) -> Result<NodeSigningKey, String> {

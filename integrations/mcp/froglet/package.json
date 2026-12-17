@@ -15,12 +15,12 @@
     "froglet-mcp": "./server.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.31.0"
+    "@modelcontextprotocol/sdk": "^1.32.0"
   },
   "overrides": {
-    "hono": "4.13.9",
-    "ip-address": "10.7.2",
-    "qs": "6.16.0"
+    "hono": "4.13.16",
+    "ip-address": "10.7.4",
+    "qs": "6.17.0"
   },
   "scripts": {
     "check": "node --check server.js",

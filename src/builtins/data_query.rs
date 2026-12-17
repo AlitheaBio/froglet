@@ -1160,7 +1160,7 @@ struct SqliteDataset {
 
 impl SqliteDataset {
     fn open(path: &Path, limits: DataQueryLimits) -> Result<Self, String> {
-        let connection = Connection::open_with_flags(
+        let mut connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
@@ -1172,7 +1172,7 @@ impl SqliteDataset {
             return Err("SQLite data source did not open read-only".to_string());
         }
         let schema = Arc::new(load_sqlite_schema(&connection, limits)?);
-        harden_sqlite_connection(&connection, &schema, limits)?;
+        harden_sqlite_connection(&mut connection, &schema, limits)?;
 
         Ok(Self {
             connection: Mutex::new(connection),
@@ -1192,7 +1192,7 @@ impl SqliteDataset {
         if file_type.is_symlink() || !file_type.is_file() {
             return Err("CSV query cache path must be a regular non-symlink file".to_string());
         }
-        let connection = Connection::open_with_flags(
+        let mut connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
@@ -1226,7 +1226,7 @@ impl SqliteDataset {
             csv_schema.collection.clone(),
             declared_columns,
         )]));
-        harden_sqlite_connection(&connection, &schema, limits)?;
+        harden_sqlite_connection(&mut connection, &schema, limits)?;
 
         Ok(Self {
             connection: Mutex::new(connection),
@@ -1389,7 +1389,7 @@ fn validate_csv_cache_content(
 }
 
 fn harden_sqlite_connection(
-    connection: &Connection,
+    connection: &mut Connection,
     schema: &Arc<CollectionSchema>,
     limits: DataQueryLimits,
 ) -> Result<(), String> {
@@ -1471,7 +1471,6 @@ fn load_sqlite_schema(
             .map_err(|error| format!("failed to inspect SQLite table {table:?}: {error}"))?;
         let columns = statement
             .column_names()
-            .iter()
             .map(|column| column.to_string())
             .collect::<Vec<_>>();
         if columns.len() > limits.max_columns_per_collection {
@@ -1692,7 +1691,7 @@ fn query_sqlite(
     source_kind: DataQuerySourceKind,
     csv_schema: Option<&PublicationCsvSchema>,
 ) -> Result<Value, String> {
-    let connection = dataset
+    let mut connection = dataset
         .connection
         .lock()
         .map_err(|_| "SQLite data query lock is poisoned".to_string())?;

@@ -564,10 +564,7 @@ pub(crate) fn is_valid_operator_ledger_identity(value: &str) -> bool {
 }
 
 fn validate_operator_ledger_leg(name: &str, leg: &ReceiptSettlementLeg) -> Result<(), String> {
-    if matches!(
-        leg.state,
-        ReceiptLegState::Open | ReceiptLegState::Accepted
-    ) {
+    if matches!(leg.state, ReceiptLegState::Open | ReceiptLegState::Accepted) {
         return Err(format!(
             "operator_ledger.v1 receipt {name}.state must be terminal"
         ));

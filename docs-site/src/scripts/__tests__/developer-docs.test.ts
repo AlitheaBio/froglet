@@ -54,8 +54,12 @@ describe('The conformance guide says how to run the vectors', () => {
     expect(run).toContain('cargo test -p froglet --test kernel_conformance_vectors');
     expect(repo('conformance/README.md')).toContain('cargo test -p froglet --test kernel_conformance_vectors');
     expect(existsSync(resolve(repoRoot, 'tests/kernel_conformance_vectors.rs'))).toBe(true);
-    expect(run).toContain('PYTHONPATH=python/froglet-verify python3 -m froglet_verify.conformance conformance/kernel_v1.json');
-    expect(repo('python/froglet-verify/froglet_verify/conformance.py')).toContain('python -m froglet_verify.conformance');
+    // The Python runner takes the whole folder, as the conformance README and strict_checks.sh do, so it covers every fixture.
+    const pythonRunner = 'PYTHONPATH=python/froglet-verify python3 -m froglet_verify.conformance conformance/';
+    expect(run.split('\n')).toContain(pythonRunner);
+    expect(repo('conformance/README.md').split('\n')).toContain(pythonRunner);
+    expect(readdirSync(resolve(repoRoot, 'conformance'))).toContain('kernel_v1.json');
+    expect(repo('python/froglet-verify/froglet_verify/conformance.py')).toContain('python -m froglet_verify.conformance <dir-or-file>');
   });
 
   it('describes the verifier the way its own source does', () => {

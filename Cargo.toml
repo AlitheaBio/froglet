@@ -49,7 +49,7 @@ hyper = { version = "1.0", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 futures = "0.3"
 reqwest = { version = "0.13.2", default-features = false, features = ["json", "query", "rustls-no-provider", "socks"] }
-rustls = { version = "0.23.45", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
 # Relay ingress tunnel client (docs/RELAY.md); rustls flavor to avoid a
 # second OpenSSL path.
 tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "handshake", "rustls-tls-webpki-roots"] }
@@ -62,7 +62,7 @@ jsonschema = { version = "0.58.1", default-features = false }
 # External Tor sidecar integration
 
 # Cryptography
-k256 = { version = "0.13", features = ["schnorr", "ecdh"] }
+k256 = { version = "0.14", features = ["schnorr", "ecdh"] }
 rand = "0.8.6"
 hex = "0.4"
 sha2 = "0.10"
@@ -72,14 +72,14 @@ lightning-invoice = { version = "0.34", features = ["std"] }
 aes-gcm-siv = "0.11"
 
 # Security Sandbox (WASM)
-wasmtime = { version = "36.0.17", default-features = false, features = [
+wasmtime = { version = "36.0.24", default-features = false, features = [
     "cranelift",
     "runtime",
     "std",
 ] }
 
 # Database
-rusqlite = { version = "0.38", features = ["bundled", "hooks", "limits"] }
+rusqlite = { version = "0.41", features = ["bundled", "hooks", "limits"] }
 
 # Logging and errors
 tracing = "0.1"

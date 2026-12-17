@@ -3,11 +3,7 @@ use aes_gcm_siv::{
     aead::{Aead, Payload},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use k256::{
-    PublicKey, SecretKey,
-    ecdh::diffie_hellman,
-    elliptic_curve::{rand_core::OsRng, sec1::ToEncodedPoint},
-};
+use k256::{PublicKey, SecretKey, ecdh::diffie_hellman, elliptic_curve::Generate};
 use rusqlite::{Connection, OpenFlags, limits::Limit};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -720,9 +716,9 @@ pub fn profile_payload_from_config(
 }
 
 pub fn generate_keypair() -> (String, String) {
-    let secret_key = SecretKey::random(&mut OsRng);
+    let secret_key = SecretKey::generate();
     let private_hex = hex::encode(secret_key.to_bytes());
-    let public_hex = hex::encode(secret_key.public_key().to_encoded_point(true).as_bytes());
+    let public_hex = hex::encode(secret_key.public_key().to_sec1_bytes());
     (private_hex, public_hex)
 }
 
@@ -1128,7 +1124,7 @@ impl ServiceConnector for SqliteSearchConnector {
             quote_sqlite_identifier(&self.table),
             limit
         );
-        let conn = Connection::open_with_flags(
+        let mut conn = Connection::open_with_flags(
             &self.path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )

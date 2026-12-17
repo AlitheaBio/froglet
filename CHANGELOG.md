@@ -10,6 +10,27 @@ Lightning rail and MCP registry distribution.
 
 ## [Unreleased]
 
+### Fixed
+
+- Dependency updates clear every advisory that `cargo audit` reports and every
+  high or critical one in the three npm trees. Wasmtime moves to `36.0.24`,
+  rustls to `0.23.46`, rustls-webpki to `0.103.16`, serde_json to `1.0.157`,
+  url to `2.5.9`, zip to `9.0.5`, k256 to `0.14` (crypto-bigint `0.7`), and the
+  bundled SQLite from `3.51.1` to `3.54.1` with rusqlite `0.41`; the MCP
+  packages require `@modelcontextprotocol/sdk` `1.32`. Signed artifacts, every
+  conformance vector, existing databases and the fuel, memory and time limits
+  are unchanged. The expired website cache-library review still needs an owner:
+  see [`docs-site/DEPENDENCY_SECURITY.md`](docs-site/DEPENDENCY_SECURITY.md).
+- New locked Python bundles record zip `9.0.5` and its checksum as their wheel
+  parser in the build evidence. Evidence from earlier releases, which records
+  zip `2.4.2`, still validates.
+
+### Changed
+
+- `froglet_protocol::crypto::NodeSigningKey` is now the k256 `0.14` signing key.
+  Rust callers that use its methods directly or share it with their own k256
+  `0.13` must update; Froglet's own key helpers are unchanged.
+
 ## [0.4.7-beta.1] - Prepared 2026-10-03
 
 This section records the beta candidate at preparation, before immutable

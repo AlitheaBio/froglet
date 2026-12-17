@@ -233,10 +233,11 @@ Python inline-source authoring records an exact locked bundle: even the
 dependency-free default has a generated lock, while explicit locks contain
 hash-pinned local pure-Python wheels. Its components include the lock, declared
 CPython compatibility identity, every wheel, and the exact wheel parser crate
-version/checksum. Direct provider-control and OCI imports that cannot prove a
-dependency lock remain explicitly non-hermetic or `unresolved`. Evidence is
-signed as part of the Publication Revision, but it is not inserted into or
-allowed to change Kernel artifacts.
+version/checksum. Verification continues to accept evidence that records the
+parser of an earlier release. Direct provider-control and OCI imports that
+cannot prove a dependency lock remain explicitly non-hermetic or `unresolved`.
+Evidence is signed as part of the Publication Revision, but it is not inserted
+into or allowed to change Kernel artifacts.
 
 ### Locked Python bundle v1
 
